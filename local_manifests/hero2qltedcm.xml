@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <project path="device/samsung/hero2qltedcm" name="faryx/android_device_samsung_hero2qltedcm" remote="github" revision="arrow-10.0" />
+  <project path="device/samsung/msm8996-common" name="faryx/android_device_samsung_msm8996-common" remote="github" revision="arrow-10.0" />
+  <project path="kernel/samsung/msm8996" name="faryx/android_kernel_samsung_msm8996" remote="github" revision="arrow-10.0" />
+  <project path="vendor/samsung/hero2qltedcm" name="faryx/proprietary_vendor_samsung_hero2qltedcm" remote="github" revision="arrow-10.0" />
+  <project path="vendor/samsung/msm8996-common" name="faryx/proprietary_vendor_samsung_msm8996-common" remote="github" revision="arrow-10.0" />
+  <project path="hardware/samsung" name="faryx/android_hardware_samsung" remote="github" revision="arrow-10.0" />
+</manifest>

@@ -1,0 +1,19 @@
+diff --git a/config/BoardConfigKernel.mk b/config/BoardConfigKernel.mk
+index fda1277..4cf5277 100644
+--- a/config/BoardConfigKernel.mk
++++ b/config/BoardConfigKernel.mk
+@@ -144,10 +144,13 @@ KERNEL_MAKE_CMD := $(BUILD_TOP)/prebuilts/build-tools/$(HOST_OS)-x86/bin/make
+ ifeq ($(HOST_OS),darwin)
+ KERNEL_HOST_TOOLCHAIN_ROOT := $(GCC_PREBUILTS)/host/i686-apple-darwin-4.2.1/bin/i686-apple-darwin11-
+ else
+-KERNEL_HOST_TOOLCHAIN_ROOT := $(GCC_PREBUILTS)/host/x86_64-linux-glibc2.17-4.8/bin/x86_64-linux-
++KERNEL_HOST_TOOLCHAIN_ROOT := /usr/bin/
+ endif
+ KERNEL_MAKE_FLAGS += HOSTCC=$(KERNEL_HOST_TOOLCHAIN_ROOT)gcc
+ KERNEL_MAKE_FLAGS += HOSTCXX=$(KERNEL_HOST_TOOLCHAIN_ROOT)g++
++KERNEL_MAKE_FLAGS += HOSTCFLAGS="-B/usr/bin -I/usr/include -I/usr/include/x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -L/usr/lib64 -Wno-unused-command-line-argument"
++KERNEL_MAKE_FLAGS += HOSTCXXFLAGS="-B/usr/bin -Wno-unused-command-line-argument"
++KERNEL_MAKE_FLAGS += HOSTLDFLAGS="-B/usr/bin -L/usr/lib/x86_64-linux-gnu -L/usr/lib64"
+ 
+ # Since Linux 4.16, flex and bison are required
+ KERNEL_MAKE_FLAGS += LEX=$(BUILD_TOP)/prebuilts/build-tools/$(HOST_OS)-x86/bin/flex

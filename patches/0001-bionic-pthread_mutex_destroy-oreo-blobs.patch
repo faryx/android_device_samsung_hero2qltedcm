@@ -1,0 +1,16 @@
+diff --git a/libc/bionic/pthread_mutex.cpp b/libc/bionic/pthread_mutex.cpp
+index dc36058..db0a73f 100644
+--- a/libc/bionic/pthread_mutex.cpp
++++ b/libc/bionic/pthread_mutex.cpp
+@@ -989,9 +989,9 @@ int pthread_mutex_timedlock_monotonic_np(pthread_mutex_t* mutex_interface,
+ int pthread_mutex_destroy(pthread_mutex_t* mutex_interface) {
+     pthread_mutex_internal_t* mutex = __get_internal_mutex(mutex_interface);
+     uint16_t old_state = atomic_load_explicit(&mutex->state, memory_order_relaxed);
+-    if (__predict_false(IsMutexDestroyed(old_state))) {
++    /*if (__predict_false(IsMutexDestroyed(old_state))) {
+         return HandleUsingDestroyedMutex(mutex_interface, __FUNCTION__);
+-    }
++    }*/
+     if (old_state == PI_MUTEX_STATE) {
+         int result = PIMutexDestroy(mutex->ToPIMutex());
+         if (result == 0) {
