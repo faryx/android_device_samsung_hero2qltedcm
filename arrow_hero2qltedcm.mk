@@ -24,6 +24,11 @@ $(call inherit-product, device/samsung/hero2qltedcm/device.mk)
 # Inherit some common Arrow stuff.
 $(call inherit-product, vendor/arrow/config/common.mk)
 
+# Shipping API level / APEX / VINTF
+PRODUCT_SHIPPING_API_LEVEL := 23
+PRODUCT_COMPRESSED_APEX := false
+PRODUCT_ENFORCE_VINTF_MANIFEST_OVERRIDE := true
+
 # Device identifier. This must come after all inclusions.
 PRODUCT_NAME := arrow_hero2qltedcm
 PRODUCT_DEVICE := hero2qltedcm

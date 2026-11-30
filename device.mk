@@ -21,7 +21,7 @@ $(call inherit-product, device/samsung/msm8996-common/msm8996.mk)
 $(call inherit-product, vendor/samsung/hero2qltedcm/hero2qltedcm-vendor.mk)
 
 # Local overlays
-DEVICE_PACKAGE_OVERLAYS += \
+PRODUCT_PACKAGE_OVERLAYS += \
     $(LOCAL_PATH)/overlay
 
 # Device init scripts
