@@ -1,0 +1,14 @@
+# Radio (SC-02H DoCoMo Single-SIM)
+ro.multisim.simslotcount=1
+rild.libargs=-d /dev/umts_ipc0
+
+# ArrowOS-HK Extended About Phone (Samsung Galaxy S7 edge DoCoMo SC-02H)
+ro.ext.maintainer=faryx
+ro.ext.brand=Samsung
+ro.ext.model=SC-02H
+ro.ext.processor=Snapdragon 820
+ro.ext.processor.detail=Qualcomm Snapdragon 820 (MSM8996) | 2x2.15 + 2x1.6 GHz Kryo | Adreno 530 | arm64-v8a
+ro.ext.battery=3600
+ro.ext.display=5.5" WQHD Super AMOLED (2560 x 1440)
+ro.ext.camera.rear=12.2
+ro.ext.camera.front=5

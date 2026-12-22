@@ -1,0 +1,213 @@
+diff --git a/init/Android.bp b/init/Android.bp
+index 6573fb5..6168a62 100644
+--- a/init/Android.bp
++++ b/init/Android.bp
+@@ -130,10 +130,13 @@ libinit_cc_defaults {
+         "-DSHUTDOWN_ZERO_TIMEOUT=0",
+         "-DINIT_FULL_SOURCES",
+         "-DINSTALL_DEBUG_POLICY_TO_SYSTEM_EXT=0",
++        "-DSPOOF_SAFETYNET=1",
+     ],
+     product_variables: {
+         debuggable: {
+             cppflags: [
++                "-USPOOF_SAFETYNET",
++                "-DSPOOF_SAFETYNET=0",
+                 "-UALLOW_FIRST_STAGE_CONSOLE",
+                 "-DALLOW_FIRST_STAGE_CONSOLE=1",
+                 "-UALLOW_LOCAL_PROP_OVERRIDE",
+@@ -153,6 +156,8 @@ libinit_cc_defaults {
+                 "-DENG_BUILD",
+                 "-USHUTDOWN_ZERO_TIMEOUT",
+                 "-DSHUTDOWN_ZERO_TIMEOUT=1",
++                "-USPOOF_SAFETYNET",
++                "-DSPOOF_SAFETYNET=0",
+             ],
+         },
+         uml: {
+@@ -389,11 +394,15 @@ cc_binary {
+         "-DSHUTDOWN_ZERO_TIMEOUT=0",
+         "-DLOG_UEVENTS=0",
+         "-DSEPOLICY_VERSION=30", // TODO(jiyong): externalize the version number
++        "-DSPOOF_SAFETYNET=1",
+     ],
+ 
+     product_variables: {
+         debuggable: {
+             cflags: [
++                "-USPOOF_SAFETYNET",
++                "-DSPOOF_SAFETYNET=0",
++
+                 "-UALLOW_FIRST_STAGE_CONSOLE",
+                 "-DALLOW_FIRST_STAGE_CONSOLE=1",
+ 
+@@ -418,6 +427,8 @@ cc_binary {
+             cflags: [
+                 "-USHUTDOWN_ZERO_TIMEOUT",
+                 "-DSHUTDOWN_ZERO_TIMEOUT=1",
++                "-USPOOF_SAFETYNET",
++                "-DSPOOF_SAFETYNET=0",
+             ],
+         },
+     },
+diff --git a/init/property_service.cpp b/init/property_service.cpp
+index 122dab2..f625942 100644
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -22,12 +22,14 @@
+ #include <fcntl.h>
+ #include <inttypes.h>
+ #include <limits.h>
++#include <linux/fs.h>
+ #include <netinet/in.h>
+ #include <stdarg.h>
+ #include <stddef.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <sys/poll.h>
+ #include <sys/select.h>
+@@ -87,6 +89,8 @@ using android::base::Timer;
+ using android::base::Trim;
+ using android::base::unique_fd;
+ using android::base::WriteStringToFile;
++
++static bool weaken_prop_override_security = false;
+ using android::properties::BuildTrie;
+ using android::properties::ParsePropertyInfoFile;
+ using android::properties::PropertyInfoAreaFile;
+@@ -189,8 +193,9 @@ static uint32_t PropertySet(const std::string& name, const std::string& value, s
+ 
+     prop_info* pi = (prop_info*) __system_property_find(name.c_str());
+     if (pi != nullptr) {
+-        // ro.* properties are actually "write-once".
+-        if (StartsWith(name, "ro.")) {
++        // ro.* properties are actually "write-once", unless overridden for spoofing/vbmeta.
++        if (StartsWith(name, "ro.") && !weaken_prop_override_security &&
++            !StartsWith(name, "ro.boot.vbmeta.")) {
+             *error = "Read-only property was already set";
+             return PROP_ERROR_READ_ONLY_PROPERTY;
+         }
+@@ -442,6 +447,11 @@ bool CheckControlPropertyPerms(const std::string& name, const std::string& value
+     return CheckMacPerms(control_string_full, target_context_full, source_context.c_str(), cr);
+ }
+ 
++static bool is_vbmeta_exempt(const std::string& name, const std::string& source_context) {
++    return StartsWith(name, "ro.boot.vbmeta.") &&
++           StartsWith(source_context, "u:r:system_server:");
++}
++
+ // This returns one of the enum of PROP_SUCCESS or PROP_ERROR*.
+ uint32_t CheckPermissions(const std::string& name, const std::string& value,
+                           const std::string& source_context, const ucred& cr, std::string* error) {
+@@ -464,7 +474,8 @@ uint32_t CheckPermissions(const std::string& name, const std::string& value,
+     const char* type = nullptr;
+     property_info_area->GetPropertyInfo(name.c_str(), &target_context, &type);
+ 
+-    if (!CheckMacPerms(name, target_context, source_context.c_str(), cr)) {
++    if (!is_vbmeta_exempt(name, source_context) &&
++        !CheckMacPerms(name, target_context, source_context.c_str(), cr)) {
+         *error = "SELinux permission check failed";
+         return PROP_ERROR_PERMISSION_DENIED;
+     }
+@@ -1143,6 +1154,51 @@ void PropertyLoadBootDefaults() {
+     property_initialize_ro_cpu_abilist();
+     property_initialize_ro_vendor_api_level();
+ 
++    if (SPOOF_SAFETYNET && !IsRecoveryMode()) {
++        weaken_prop_override_security = true;
++        const std::pair<const char*, const char*> props[] = {
++            {"ro.boot.flash.locked", "1"},
++            {"ro.boot.vbmeta.device_state", "locked"},
++            {"ro.boot.vbmeta.hash_alg", "sha256"},
++            {"ro.boot.vbmeta.avb_version", "1.0"},
++            {"ro.boot.vbmeta.invalidate_on_error", "yes"},
++            {"ro.boot.verifiedbootstate", "green"},
++            {"ro.boot.veritymode", "enforcing"},
++            {"ro.boot.warranty_bit", "0"},
++            {"ro.warranty_bit", "0"},
++            {"ro.debuggable", "0"},
++            {"ro.force.debuggable", "0"},
++            {"ro.adb.secure", "1"},
++            {"ro.secure", "1"},
++            {"ro.bootimage.build.type", "user"},
++            {"ro.build.type", "user"},
++            {"ro.build.keys", "release-keys"},
++            {"ro.build.tags", "release-keys"},
++            {"ro.system.build.tags", "release-keys"},
++            {"ro.product.build.type", "user"},
++            {"ro.system_dlkm.build.type", "user"},
++            {"ro.odm.build.type", "user"},
++            {"ro.system.build.type", "user"},
++            {"ro.system_ext.build.type", "user"},
++            {"ro.vendor.build.type", "user"},
++            {"ro.vendor_dlkm.build.type", "user"},
++            {"ro.vendor.boot.warranty_bit", "0"},
++            {"ro.vendor.warranty_bit", "0"},
++            {"vendor.boot.vbmeta.device_state", "locked"},
++            {"vendor.boot.verifiedbootstate", "green"},
++            {"oplusboot.verifiedbootstate", "green"},
++            {"ro.oem_unlock_supported", "0"},
++            {"ro.crypto.state", "encrypted"},
++            {"ro.is_ever_orange", "0"},
++            {"ro.secureboot.devicelock", "1"},
++            {"ro.secureboot.lockstate", "locked"},
++        };
++        for (const auto& [prop_name, prop_value] : props) {
++            InitPropertySet(prop_name, prop_value);
++        }
++        weaken_prop_override_security = false;
++    }
++
+     update_sys_usb_config();
+ }
+ 
+@@ -1375,6 +1431,25 @@ static void HandleInitSocket() {
+                 InitPropertySet(persistent_property_record.name(),
+                                 persistent_property_record.value());
+             }
++            {
++                std::string suffix = android::base::GetProperty("ro.boot.slot_suffix", "");
++                std::string path = "/dev/block/by-name/vbmeta" + suffix;
++                int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
++                if (fd >= 0) {
++                    uint64_t size = 0;
++                    if (ioctl(fd, BLKGETSIZE64, &size) < 0) {
++                        off_t seek_size = lseek(fd, 0, SEEK_END);
++                        if (seek_size >= 0) size = static_cast<uint64_t>(seek_size);
++                    }
++                    close(fd);
++                    if (size > 0) {
++                        weaken_prop_override_security = true;
++                        InitPropertySet("ro.boot.vbmeta.size", std::to_string(size));
++                        weaken_prop_override_security = false;
++                    }
++                }
++            }
++
+             InitPropertySet("ro.persistent_properties.ready", "true");
+             persistent_properties_loaded = true;
+             break;
+diff --git a/libprocessgroup/setup/cgroup_map_write.cpp b/libprocessgroup/setup/cgroup_map_write.cpp
+index 3831ef2..9423129 100644
+--- a/libprocessgroup/setup/cgroup_map_write.cpp
++++ b/libprocessgroup/setup/cgroup_map_write.cpp
+@@ -278,6 +278,16 @@ static bool SetupCgroup(const CgroupDescriptor& descriptor) {
+                 if (mount("none", controller->path(), "cgroup2", MS_NODEV | MS_NOEXEC | MS_NOSUID,
+                           nullptr) < 0) {
+                     PLOG(ERROR) << "Failed to mount cgroup v2";
++                    if (errno == ENODEV) {
++                        if (mount("none", controller->path(), "cgroup",
++                                  MS_NODEV | MS_NOEXEC | MS_NOSUID, "cpuacct") < 0) {
++                            PLOG(ERROR) << "Failed to mount cpuacct cgroup v1 fallback";
++                            result = -1;
++                        } else {
++                            LOG(INFO) << "Mounted cpuacct cgroup v1 fallback at "
++                                      << controller->path();
++                        }
++                    }
+                 }
+             }
+ 

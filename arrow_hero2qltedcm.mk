@@ -1,19 +1,3 @@
-#
-# Copyright (C) 2020-2021 The LineageOS Project
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-# http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-#
-
 # Inherit from those products. Most specific first.
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
@@ -21,8 +5,17 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
 # Inherit from hero2qltedcm device
 $(call inherit-product, device/samsung/hero2qltedcm/device.mk)
 
+# ArrowOS-HK build flags (Vanilla, Dolby disabled)
+ARROW_GAPPS := false
+TARGET_USE_DOLBY := false
+DEVICE_MAINTAINER := faryx
+DEVICE_MAINTAINER_LINK := https://t.me/labubuwashere
+
 # Inherit some common Arrow stuff.
 $(call inherit-product, vendor/arrow/config/common.mk)
+
+# Private release signing keys
+-include vendor/arrow-priv/keys/keys.mk
 
 # Shipping API level / APEX / VINTF
 PRODUCT_SHIPPING_API_LEVEL := 23

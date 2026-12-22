@@ -1,0 +1,12 @@
+diff --git a/config/version.mk b/config/version.mk
+index 4b493a9..027b7ad 100644
+--- a/config/version.mk
++++ b/config/version.mk
+@@ -32,7 +32,6 @@ ARROW_VERSION := Arrow-$(ARROW_MOD_VERSION)_$(ARROW_TYPE)-$(CURRENT_DEVICE)-$(sh
+ PRODUCT_SYSTEM_DEFAULT_PROPERTIES += \
+   ro.arrow.version=$(ARROW_VERSION) \
+   ro.arrow.ziptype=$(ARROW_BUILD_ZIP_TYPE) \
+-  ro.modversion=$(ARROW_MOD_VERSION) \
+   ro.arrow.type=$(ARROW_TYPE)
+ 
+ ARROW_DISPLAY_VERSION := Arrow-$(ARROW_MOD_VERSION)-$(ARROW_TYPE)

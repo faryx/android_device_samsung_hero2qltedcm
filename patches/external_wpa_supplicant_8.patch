@@ -1,0 +1,11 @@
+diff --git a/wpa_supplicant/aidl/android.hardware.wifi.supplicant-service.rc b/wpa_supplicant/aidl/android.hardware.wifi.supplicant-service.rc
+index 3275e36..2975a0d 100644
+--- a/wpa_supplicant/aidl/android.hardware.wifi.supplicant-service.rc
++++ b/wpa_supplicant/aidl/android.hardware.wifi.supplicant-service.rc
+@@ -1,5 +1,5 @@
+ service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
+-	-O/data/vendor/wifi/wpa/sockets -dd \
++	-O/data/vendor/wifi/wpa/sockets \
+ 	-g@android:wpa_wlan0
+ 	#   we will start as root and wpa_supplicant will switch to user wifi
+ 	#   after setting up the capabilities required for WEXT

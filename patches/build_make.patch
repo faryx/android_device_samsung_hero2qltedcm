@@ -1,0 +1,82 @@
+diff --git a/core/product_config.mk b/core/product_config.mk
+index b93f5be..62e980d 100644
+--- a/core/product_config.mk
++++ b/core/product_config.mk
+@@ -431,10 +431,10 @@ $(foreach c,$(PRODUCT_SANITIZER_MODULE_CONFIGS),\
+     $(eval SANITIZER.$(TARGET_PRODUCT).$(m).CONFIG := $(cf))))
+ _psmc_modules :=
+ 
+-# Reset ADB keys for non-debuggable builds
+-ifeq (,$(filter eng userdebug,$(TARGET_BUILD_VARIANT)))
+-  PRODUCT_ADB_KEYS :=
+-endif
++# Keep PRODUCT_ADB_KEYS when explicitly configured (akatsuki user build with broken LCD)
++# ifeq (,$(filter eng userdebug,$(TARGET_BUILD_VARIANT)))
++#   PRODUCT_ADB_KEYS :=
++# endif
+ ifneq ($(filter-out 0 1,$(words $(PRODUCT_ADB_KEYS))),)
+   $(error Only one file may be in PRODUCT_ADB_KEYS: $(PRODUCT_ADB_KEYS))
+ endif
+diff --git a/target/product/base_system.mk b/target/product/base_system.mk
+index b0870c3..b55e11b 100644
+--- a/target/product/base_system.mk
++++ b/target/product/base_system.mk
+@@ -369,8 +369,10 @@ PRODUCT_SYSTEM_PROPERTIES += debug.atrace.tags.enableflags=0
+ PRODUCT_SYSTEM_PROPERTIES += persist.traced.enable=1
+ 
+ # Packages included only for eng or userdebug builds, previously debug tagged
++PRODUCT_PACKAGES += \
++    adb_keys
++
+ PRODUCT_PACKAGES_DEBUG := \
+-    adb_keys \
+     arping \
+     dmuserd \
+     idlcli \
+diff --git a/target/product/security/Android.mk b/target/product/security/Android.mk
+index ad25a92..f15ffaa 100644
+--- a/target/product/security/Android.mk
++++ b/target/product/security/Android.mk
+@@ -38,19 +38,17 @@ ifneq ($(BOARD_BUILD_SYSTEM_ROOT_IMAGE),true)
+ endif
+ 
+ #######################################
+-# adb key, if configured via PRODUCT_ADB_KEYS
++# adb key, if configured via PRODUCT_ADB_KEYS (enabled for user builds too)
+ ifdef PRODUCT_ADB_KEYS
+-  ifneq ($(filter eng userdebug,$(TARGET_BUILD_VARIANT)),)
+-    include $(CLEAR_VARS)
+-    LOCAL_MODULE := adb_keys
+-    LOCAL_LICENSE_KINDS := SPDX-license-identifier-Apache-2.0
+-    LOCAL_LICENSE_CONDITIONS := notice
+-    LOCAL_NOTICE_FILE := build/soong/licenses/LICENSE
+-    LOCAL_MODULE_CLASS := ETC
+-    LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)
+-    LOCAL_PREBUILT_MODULE_FILE := $(PRODUCT_ADB_KEYS)
+-    include $(BUILD_PREBUILT)
+-  endif
++  include $(CLEAR_VARS)
++  LOCAL_MODULE := adb_keys
++  LOCAL_LICENSE_KINDS := SPDX-license-identifier-Apache-2.0
++  LOCAL_LICENSE_CONDITIONS := notice
++  LOCAL_NOTICE_FILE := build/soong/licenses/LICENSE
++  LOCAL_MODULE_CLASS := ETC
++  LOCAL_MODULE_PATH := $(TARGET_ROOT_OUT)
++  LOCAL_PREBUILT_MODULE_FILE := $(PRODUCT_ADB_KEYS)
++  include $(BUILD_PREBUILT)
+ endif
+ 
+ 
+diff --git a/tools/releasetools/common.py b/tools/releasetools/common.py
+index 93bdc86..cc44ca8 100644
+--- a/tools/releasetools/common.py
++++ b/tools/releasetools/common.py
+@@ -3679,7 +3679,7 @@ fi
+ 
+   # The install script location moved from /system/etc to /system/bin in the L
+   # release. In the R release it is in VENDOR/bin or SYSTEM/vendor/bin.
+-  output_sink("bin/install-recovery.sh", sh.encode())
++  pass # skip install-recovery.sh (custom recovery / TWRP)
+ 
+ 
+ class DynamicPartitionUpdate(object):

@@ -49,3 +49,5 @@ ENABLE_VENDOR_RIL_SERVICE := true
 
 # Inherit from the proprietary version
 -include vendor/samsung/hero2qltedcm/BoardConfigVendor.mk
+
+TARGET_SYSTEM_PROP += device/samsung/hero2qltedcm/system.prop

@@ -1,0 +1,331 @@
+diff --git a/services/core/java/com/android/server/pm/AppsFilterBase.java b/services/core/java/com/android/server/pm/AppsFilterBase.java
+index 01252c48..fb137257 100644
+--- a/services/core/java/com/android/server/pm/AppsFilterBase.java
++++ b/services/core/java/com/android/server/pm/AppsFilterBase.java
+@@ -33,6 +33,7 @@ import android.os.UserHandle;
+ import android.text.TextUtils;
+ import android.util.ArrayMap;
+ import android.util.ArraySet;
++import android.util.Pair;
+ import android.util.Slog;
+ import android.util.SparseArray;
+ 
+@@ -41,6 +42,7 @@ import com.android.internal.util.function.QuadFunction;
+ import com.android.server.om.OverlayReferenceMapper;
+ import com.android.server.pm.parsing.pkg.AndroidPackage;
+ import com.android.server.pm.pkg.PackageStateInternal;
++import com.android.server.pm.pkg.SharedUserApi;
+ import com.android.server.pm.snapshot.PackageDataSnapshot;
+ import com.android.server.utils.SnapshotCache;
+ import com.android.server.utils.Watched;
+@@ -54,6 +56,7 @@ import java.io.PrintWriter;
+ import java.util.Arrays;
+ import java.util.Collection;
+ import java.util.Objects;
++import java.util.Set;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ 
+ /**
+@@ -304,6 +307,160 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
+                 existingSettings.untrackedStorage());
+     }
+ 
++    private static final String PACKAGE_SYSTEMUI = "com.android.systemui";
++
++    /** Root managers, hooking frameworks and root-cloaking apps. */
++    private static final Set<String> ROOT_PACKAGES = Set.of(
++            "com.topjohnwu.magisk",
++            "io.github.vvb2060.magisk",
++            "eu.chainfire.supersu",
++            "com.koushikdutta.superuser",
++            "com.noshufou.android.su",
++            "com.noshufou.android.su.elite",
++            "com.thirdparty.superuser",
++            "com.yellowes.su",
++            "me.weishu.kernelsu",
++            "me.bmax.apatch",
++            "com.kingroot.kinguser",
++            "com.kingo.root",
++            "com.smedialink.oneclickroot",
++            "com.zhiqupk.root.global",
++            "com.alephzain.framaroot",
++            "com.devadvance.rootcloak",
++            "com.devadvance.rootcloakplus",
++            "de.robv.android.xposed.installer",
++            "com.saurik.substrate",
++            "com.amphoras.hidemyroot",
++            "com.amphoras.hidemyrootadfree",
++            "com.formyhm.hiderootPremium",
++            "com.formyhm.hideroot",
++            "com.koushikdutta.rommanager",
++            "com.koushikdutta.rommanager.license",
++            "com.dimonvideo.luckypatcher",
++            "com.chelpus.lackypatch",
++            "com.chelpus.luckypatcher",
++            "com.solohsu.android.edxp.manager",
++            "org.meowcat.edxposed.manager",
++            "org.lsposed.manager",
++            "cc.madkite.freedom",
++            "com.ramdroid.appquarantine",
++            "com.ramdroid.appquarantinepro",
++            "com.zachspong.temprootremovejb"
++    );
++
++    private static final Set<String> ROM_PACKAGES_EXACT = Set.of(
++            "lineageos.platform"
++    );
++
++    private static final String[] ROM_PACKAGE_PREFIXES = {
++            "org.lineageos.",
++            "co.aospa.",
++            "org.protonaosp.",
++            "org.omnirom.",
++            "com.android.axion.",
++            "com.axion.",
++            "com.libremobileos.",
++            "com.crdroid.",
++            "io.chaldeaprjkt.",
++            "org.lunaris.",
++            "com.arrow."
++    };
++
++    public static boolean isHiddenPackage(@Nullable String packageName) {
++        return packageName != null
++                && (ROOT_PACKAGES.contains(packageName)
++                        || ROM_PACKAGES_EXACT.contains(packageName)
++                        || isRomPackage(packageName));
++    }
++
++    private static boolean isRomPackage(@NonNull String packageName) {
++        for (String prefix : ROM_PACKAGE_PREFIXES) {
++            if (packageName.startsWith(prefix)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    public static boolean shouldHideFromUid(@NonNull Computer snapshot, int callingUid,
++            @Nullable String targetPackageName) {
++        if (!isHiddenPackage(targetPackageName)) {
++            return false;
++        }
++        final int callingAppId = UserHandle.getAppId(callingUid);
++        if (callingAppId < Process.FIRST_APPLICATION_UID) {
++            return false;
++        }
++        final PackageStateInternal target = snapshot.getPackageStateInternal(targetPackageName);
++        if (target != null && target.getAppId() == callingAppId) {
++            return false;
++        }
++        final Pair<PackageStateInternal, SharedUserApi> p =
++                snapshot.getPackageOrSharedUser(callingAppId);
++        final Object callingSetting = p == null ? null
++                : (p.first != null ? p.first : p.second);
++        return !canAccessHiddenPackages(snapshot, callingUid, callingSetting);
++    }
++
++    private static boolean canAccessHiddenPackages(@NonNull Computer snapshot, int callingUid,
++            @Nullable Object callingSetting) {
++        final int callingAppId = UserHandle.getAppId(callingUid);
++        if (callingAppId < Process.FIRST_APPLICATION_UID) {
++            return true;
++        }
++        final int callingUserId = UserHandle.getUserId(callingUid);
++        if (callingSetting instanceof PackageStateInternal) {
++            final PackageStateInternal ps = (PackageStateInternal) callingSetting;
++            if (ps.hasSharedUser()) {
++                final SharedUserApi sharedUser = snapshot.getSharedUser(ps.getSharedUserAppId());
++                if (sharedUser != null) {
++                    return canSharedUserAccessHiddenPackages(snapshot, sharedUser,
++                            callingUserId);
++                }
++            }
++            return isTrustedCaller(snapshot, ps, callingUserId);
++        }
++        if (callingSetting instanceof SharedUserApi) {
++            return canSharedUserAccessHiddenPackages(snapshot, (SharedUserApi) callingSetting,
++                    callingUserId);
++        }
++        return false;
++    }
++
++    private static boolean canSharedUserAccessHiddenPackages(@NonNull Computer snapshot,
++            @NonNull SharedUserApi sharedUser, int userId) {
++        if (sharedUser.isPrivileged()) {
++            return true;
++        }
++        for (PackageStateInternal ps : sharedUser.getPackageStates()) {
++            if (ps != null && isTrustedCaller(snapshot, ps, userId)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean isTrustedCaller(@NonNull Computer snapshot,
++            @NonNull PackageStateInternal ps, int userId) {
++        if (ps.isSystem() || ps.isPrivileged()) {
++            return true;
++        }
++        final String packageName = ps.getPackageName();
++        if (PACKAGE_SYSTEMUI.equals(packageName)) {
++            return true;
++        }
++        return isDefaultLauncher(snapshot, packageName, userId);
++    }
++
++    private static boolean isDefaultLauncher(@NonNull Computer snapshot,
++            @Nullable String packageName, int userId) {
++        if (packageName == null || !(snapshot instanceof ComputerEngine)) {
++            return false;
++        }
++        final String defaultHome = ((ComputerEngine) snapshot).getDefaultHome(userId);
++        return packageName.equals(defaultHome);
++    }
++
+     /**
+      * See
+      * {@link AppsFilterSnapshot#shouldFilterApplication(PackageDataSnapshot, int, Object,
+@@ -316,26 +473,34 @@ public abstract class AppsFilterBase implements AppsFilterSnapshot {
+             Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "shouldFilterApplication");
+         }
+         try {
+-            int callingAppId = UserHandle.getAppId(callingUid);
+-            if (callingAppId < Process.FIRST_APPLICATION_UID
+-                    || targetPkgSetting.getAppId() < Process.FIRST_APPLICATION_UID
+-                    || callingAppId == targetPkgSetting.getAppId()) {
++            final int callingAppId = UserHandle.getAppId(callingUid);
++            final int targetAppId = targetPkgSetting.getAppId();
++            if (callingAppId < Process.FIRST_APPLICATION_UID || callingAppId == targetAppId) {
+                 return false;
+-            } else if (Process.isSdkSandboxUid(callingAppId)) {
+-                final int targetAppId = targetPkgSetting.getAppId();
++            }
++            final Computer computer = (Computer) snapshot;
++            if (isHiddenPackage(targetPkgSetting.getPackageName())
++                    && !canAccessHiddenPackages(computer, callingUid, callingSetting)) {
++                if (DEBUG_LOGGING || mFeatureConfig.isLoggingEnabled(callingAppId)) {
++                    log(callingSetting, targetPkgSetting, "BLOCKED (hidden package)");
++                }
++                return true;
++            }
++            if (targetAppId < Process.FIRST_APPLICATION_UID) {
++                return false;
++            }
++            if (Process.isSdkSandboxUid(callingAppId)) {
+                 final int targetUid = UserHandle.getUid(userId, targetAppId);
+                 // we only allow sdk sandbox processes access to forcequeryable packages
+-                return !isForceQueryable(targetPkgSetting.getAppId())
++                return !isForceQueryable(targetAppId)
+                       && !isImplicitlyQueryable(callingUid, targetUid);
+             }
+             if (mCacheReady) { // use cache
+-                if (!shouldFilterApplicationUsingCache(callingUid,
+-                        targetPkgSetting.getAppId(),
+-                        userId)) {
++                if (!shouldFilterApplicationUsingCache(callingUid, targetAppId, userId)) {
+                     return false;
+                 }
+             } else {
+-                if (!shouldFilterApplicationInternal(snapshot,
++                if (!shouldFilterApplicationInternal(computer,
+                         callingUid, callingSetting, targetPkgSetting, userId)) {
+                     return false;
+                 }
+diff --git a/services/core/java/com/android/server/pm/ComputerEngine.java b/services/core/java/com/android/server/pm/ComputerEngine.java
+index 843e8f58..e35ad9bb 100644
+--- a/services/core/java/com/android/server/pm/ComputerEngine.java
++++ b/services/core/java/com/android/server/pm/ComputerEngine.java
+@@ -120,6 +120,7 @@ import android.util.TypedXmlSerializer;
+ import android.util.Xml;
+ import android.util.proto.ProtoOutputStream;
+ 
++import com.android.internal.annotations.GuardedBy;
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.util.ArrayUtils;
+ import com.android.internal.util.CollectionUtils;
+@@ -555,7 +556,11 @@ public class ComputerEngine implements Computer {
+                                 && shouldFilterApplication(
+                                 getPackageStateInternal(ai.applicationInfo.packageName,
+                                         Process.SYSTEM_UID), filterCallingUid, userId);
+-                if (!blockInstantResolution && !blockNormalResolution) {
++                final boolean blockHiddenRomResolution = !isCallerInstantApp
++                        && AppsFilterBase.shouldHideFromUid(
++                                this, filterCallingUid, comp.getPackageName());
++                if (!blockInstantResolution && !blockNormalResolution
++                        && !blockHiddenRomResolution) {
+                     final ResolveInfo ri = new ResolveInfo();
+                     ri.activityInfo = ai;
+                     list = new ArrayList<>(1);
+@@ -806,8 +811,10 @@ public class ComputerEngine implements Computer {
+             final PackageStateInternal setting =
+                     getPackageStateInternal(pkgName, Process.SYSTEM_UID);
+             result = null;
+-            if (setting != null && setting.getAndroidPackage() != null && (resolveForStart
+-                    || !shouldFilterApplication(setting, filterCallingUid, userId))) {
++            if (setting != null && setting.getAndroidPackage() != null
++                    && ((resolveForStart && !AppsFilterBase.shouldHideFromUid(
++                                    this, filterCallingUid, pkgName))
++                            || !shouldFilterApplication(setting, filterCallingUid, userId))) {
+                 result = filterIfNotSystemUser(mComponentResolver.queryActivities(this,
+                         intent, resolvedType, flags, setting.getAndroidPackage().getActivities(),
+                         userId), userId);
+@@ -1030,6 +1037,22 @@ public class ComputerEngine implements Computer {
+         return null;
+     }
+ 
++    @GuardedBy("mDefaultHomeCache")
++    private final SparseArray<String> mDefaultHomeCache = new SparseArray<>();
++
++    @Nullable
++    public final String getDefaultHome(@UserIdInt int userId) {
++        synchronized (mDefaultHomeCache) {
++            final int index = mDefaultHomeCache.indexOfKey(userId);
++            if (index >= 0) {
++                return mDefaultHomeCache.valueAt(index);
++            }
++            final String defaultHome = mDefaultAppProvider.getDefaultHome(userId);
++            mDefaultHomeCache.put(userId, defaultHome);
++            return defaultHome;
++        }
++    }
++
+     protected ArrayList<ResolveInfo> filterCandidatesWithDomainPreferredActivitiesLPrBody(
+             Intent intent, long matchFlags, List<ResolveInfo> candidates,
+             CrossProfileDomainInfo xpDomainInfo, int userId, boolean debug) {
+@@ -1313,6 +1336,12 @@ public class ComputerEngine implements Computer {
+         final boolean blockInstant = intent.isWebIntent() && areWebInstantAppsDisabled(userId);
+         for (int i = resolveInfos.size() - 1; i >= 0; i--) {
+             final ResolveInfo info = resolveInfos.get(i);
++            if (!resolveForStart && info.activityInfo != null
++                    && AppsFilterBase.shouldHideFromUid(
++                            this, filterCallingUid, info.activityInfo.packageName)) {
++                resolveInfos.remove(i);
++                continue;
++            }
+             // remove locally resolved instant app web results when disabled
+             if (info.isInstantAppAvailable && blockInstant) {
+                 resolveInfos.remove(i);
+@@ -5609,8 +5638,10 @@ public class ComputerEngine implements Computer {
+     @Override
+     public String[] getSharedUserPackagesForPackage(@NonNull String packageName,
+             @UserIdInt int userId) {
++        final int callingUid = Binder.getCallingUid();
+         final PackageStateInternal packageSetting = mSettings.getPackage(packageName);
+-        if (packageSetting == null || mSettings.getSharedUserFromPackageName(packageName) == null) {
++        if (packageSetting == null || mSettings.getSharedUserFromPackageName(packageName) == null
++                || shouldFilterApplication(packageSetting, callingUid, userId)) {
+             return EmptyArray.STRING;
+         }
+ 
+@@ -5621,7 +5652,8 @@ public class ComputerEngine implements Computer {
+         int i = 0;
+         for (int index = 0; index < numPackages; index++) {
+             final PackageStateInternal ps = packages.valueAt(index);
+-            if (ps.getUserStateOrDefault(userId).isInstalled()) {
++            if (ps.getUserStateOrDefault(userId).isInstalled()
++                    && !shouldFilterApplication(ps, callingUid, userId)) {
+                 res[i++] = ps.getPackageName();
+             }
+         }
